@@ -29,6 +29,14 @@ static LUONG: AtomicU32 = AtomicU32::new(0);
 static CHO: Mutex<(i32, CachCuon, i32, i32)> = Mutex::new((0, CachCuon::Nho, 0, 0)); // (lượng lăn, cách, x, y)
 static SK: AtomicIsize = AtomicIsize::new(0);
 static NHAN_CUON: AtomicBool = AtomicBool::new(false);
+/// Người dùng vừa bấm chuột: đang trượt thì dừng ngay, như chạm tay vào màn hình điện thoại.
+static NGAT: AtomicBool = AtomicBool::new(false);
+static DANG_CUON: AtomicBool = AtomicBool::new(false);
+pub fn bam_chuot() {
+    if DANG_CUON.load(Acquire) {
+        NGAT.store(true, Release);
+    }
+}
 /// App vừa ở phía trước (không tính Smooth), để cửa sổ cài đặt gọi tên.
 pub static APP_CUOI: AtomicU32 = AtomicU32::new(0);
 // số liệu cho bộ đo: khung đã vẽ, khung trễ, lượt mờ cửa sổ, lượt cuộn
@@ -71,12 +79,14 @@ fn dong_moi_nac() -> i32 {
     if (1..=30).contains(&n) { n as i32 } else { 0 }
 }
 
-struct Mo {
+struct Phu {
+    mo: Mo,
+    h_cu: HWND,
     h_moi: HWND,
     khung_moi: RECT,
+    /// cỡ tấm phủ
+    co: (i32, i32),
     thumb: isize,
-    tu: Instant,
-    ms: u32,
     khung: u32,
     lo: u32,
 }
@@ -90,7 +100,7 @@ struct May {
     toan_man: bool,
     tu_muot: bool,
     xem_lai: usize,
-    mo: Option<Mo>,
+    mo: Option<Phu>,
     cuon: Cuon,
     cach: CachCuon,
     /// quãng đường và số dòng đã đi trong lượt cuộn này, cho cách đi theo dòng
@@ -353,6 +363,11 @@ impl May {
     /// Cửa sổ mới đã ở phía trước và nhận thao tác ngay. Tấm phủ chỉ giữ hình cửa sổ cũ rồi cho mờ đi,
     /// nên mắt thấy một nhịp chuyển êm mà không phải chờ.
     fn mo_dan(&mut self, cu: HWND, moi: HWND, ms: u32) {
+        // quay lại đúng cửa sổ đang mờ dở: đi tiếp từ chỗ đang thấy, không bắt đầu lại
+        let mo = match &self.mo {
+            Some(p) if p.h_cu == moi && p.h_moi == cu => p.mo.quay_lai(ms),
+            _ => Mo::moi(ms),
+        };
         self.dung_mo();
         let (a, b) = (khung_thay(cu), khung_thay(moi));
         let Some(g) = a.giao(&b) else { return };
@@ -372,7 +387,7 @@ impl May {
                 dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
                 rcDestination: RECT { left: 0, top: 0, right: g.w(), bottom: g.h() },
                 rcSource: RECT { left: g.l - goc.0, top: g.t - goc.1, right: g.r - goc.0, bottom: g.b - goc.1 },
-                opacity: 235,
+                opacity: (mo.dam() * 255.0) as u8,
                 fVisible: true.into(),
                 fSourceClientAreaOnly: false.into(),
             };
@@ -383,7 +398,7 @@ impl May {
             // đặt ngay trên cửa sổ mới, dưới mọi thứ đang nằm trên nó (taskbar, cửa sổ luôn nổi)
             let tren = GetWindow(moi, GW_HWNDPREV).ok().filter(|x| !x.is_invalid() && *x != self.lop_phu).unwrap_or(HWND_TOP);
             let _ = SetWindowPos(self.lop_phu, Some(tren), g.l, g.t, g.w(), g.h(), SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
-            self.mo = Some(Mo { h_moi: moi, khung_moi: rect(moi), thumb: t, tu: Instant::now(), ms, khung: 0, lo: 0 });
+            self.mo = Some(Phu { mo, h_cu: cu, h_moi: moi, khung_moi: rect(moi), co: (g.w(), g.h()), thumb: t, khung: 0, lo: 0 });
             SO[2].fetch_add(1, Relaxed);
         }
     }
@@ -399,6 +414,9 @@ impl May {
     /// Một khung hình. Trả về false khi không còn gì động.
     fn mot_khung(&mut self) -> bool {
         self.nhan_cuon();
+        if self.cuon.xong() {
+            DANG_CUON.store(false, Release);
+        }
         if self.mo.is_none() && self.cuon.xong() {
             self.truoc_khung = None;
             return false;
@@ -406,19 +424,28 @@ impl May {
         let dt = self.truoc_khung.map(|t| t.elapsed().as_secs_f32() * 1000.0);
         self.truoc_khung = Some(Instant::now());
         let tre = dt.is_some_and(|d| d > self.chu_ky * 1.6);
+        let nhip = nan_nhip(dt.unwrap_or(self.chu_ky), self.chu_ky);
         SO[0].fetch_add(1, Relaxed);
         SO[1].fetch_add(tre as u64, Relaxed);
         if !self.cuon.xong() {
-            self.khung_cuon(dt.unwrap_or(self.chu_ky).min(50.0), tre);
+            self.khung_cuon(nhip, tre);
         }
         if let Some(m) = self.mo.as_mut() {
             m.khung += 1;
             m.lo += tre as u32;
-            let t = m.tu.elapsed().as_secs_f32() * 1000.0 / m.ms as f32;
-            if t >= 1.0 || rect(m.h_moi) != m.khung_moi {
+            m.mo.buoc(nhip);
+            if m.mo.xong() || rect(m.h_moi) != m.khung_moi {
                 self.dung_mo();
             } else {
-                let p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_OPACITY, opacity: (235.0 * (1.0 - ease_out(t))) as u8, ..Default::default() };
+                // hình cũ lùi nhẹ về giữa: Windows tự thu phóng, mình chỉ đưa khung đích
+                let (w, h) = m.co;
+                let (x, y) = ((w as f32 * (1.0 - m.mo.co()) / 2.0) as i32, (h as f32 * (1.0 - m.mo.co()) / 2.0) as i32);
+                let p = DWM_THUMBNAIL_PROPERTIES {
+                    dwFlags: DWM_TNP_OPACITY | DWM_TNP_RECTDESTINATION,
+                    opacity: (m.mo.dam() * 255.0) as u8,
+                    rcDestination: RECT { left: x, top: y, right: w - x, bottom: h - y },
+                    ..Default::default()
+                };
                 unsafe { let _ = DwmUpdateThumbnailProperties(m.thumb, &p); }
             }
         }
@@ -443,13 +470,15 @@ impl May {
             SO[3].fetch_add(1, Relaxed);
         }
         self.cuon.them(d);
+        NGAT.store(false, Release);
+        DANG_CUON.store(true, Release);
         self.cach = cach;
     }
     fn khung_cuon(&mut self, dt: f32, tre: bool) {
         // chuột đã sang ô khác hoặc vừa giữ Ctrl: dừng ngay, nếu không sẽ cuộn nhầm chỗ hoặc thành phóng to
         let mut p = POINT::default();
         let khac = unsafe { GetCursorPos(&mut p).is_ok() && WindowFromPoint(p) != self.cho_cuon };
-        if khac || co_phim_bo_tro() {
+        if khac || co_phim_bo_tro() || NGAT.swap(false, AcqRel) {
             self.cuon.huy();
             return;
         }

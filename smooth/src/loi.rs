@@ -37,45 +37,107 @@ impl Muc {
     }
 }
 
-/// Vào nhanh, dừng êm.
-pub fn ease_out(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+/// Lò xo giảm chấn tới hạn: về đích nhanh nhất mà không vọt quá. Giữ cả vị trí lẫn vận tốc, nên đổi đích
+/// giữa chừng vẫn liền mạch, không khựng. `lech` là quãng còn lại, `v` là tốc độ tiến về đích (mỗi ms).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LoXo {
+    pub lech: f32,
+    pub v: f32,
+}
+impl LoXo {
+    /// Tính đúng theo công thức, không cộng dồn từng bước, nên khung dài hay ngắn đều ra cùng đường đi.
+    pub fn buoc(&mut self, dt: f32, tau: f32) {
+        let (o, e0) = (1.0 / tau.max(1.0), self.lech);
+        let b = o * e0 - self.v;
+        let g = (-o * dt).exp();
+        self.lech = (e0 + b * dt) * g;
+        self.v = (self.v + o * b * dt) * g;
+    }
+}
+/// Đưa khoảng thời gian đo được về bội số của nhịp màn hình: hình lên màn đúng nhịp, còn đồng hồ thì
+/// xê dịch vài ms, tính theo đồng hồ sẽ thấy giật nhẹ. Lệch nhiều quá thì tin đồng hồ.
+pub fn nan_nhip(dt: f32, chu_ky: f32) -> f32 {
+    let n = (dt / chu_ky).round().max(1.0);
+    let k = if (dt - n * chu_ky).abs() < chu_ky * 0.35 { n * chu_ky } else { dt };
+    k.min(50.0)
 }
 
-/// Cuộn mượt: gom các nấc lăn rồi chia ra từng khung hình. Quãng đường tổng luôn đúng bằng
-/// số nấc người dùng đã lăn; khung đầu tiên đi xa nhất nên không có cảm giác chờ.
+/// Cuộn mượt: gom các nấc lăn rồi chia ra từng khung hình. Quãng đường tổng luôn đúng bằng số nấc đã lăn.
+/// Nấc đầu tiên bật đi ngay; các nấc sau chỉ thêm quãng đường, tốc độ tăng dần nên lăn dồn vẫn đều tay.
 #[derive(Default, Debug)]
 pub struct Cuon {
     con: i32,
+    lx: LoXo,
 }
 impl Cuon {
     pub fn them(&mut self, d: i32) {
         // đổi chiều: bỏ phần dở của chiều cũ, đi ngay theo chiều mới
         if self.con.signum() * d.signum() < 0 {
-            self.con = 0;
+            self.huy();
         }
+        let nghi = self.con == 0;
         self.con = self.con.saturating_add(d).clamp(-NAC * 60, NAC * 60);
+        self.lx.lech = self.con as f32;
+        if nghi {
+            self.lx.v = self.lx.lech / TAU_CUON;
+        }
     }
     pub fn xong(&self) -> bool {
         self.con == 0
     }
     pub fn huy(&mut self) {
-        self.con = 0;
+        *self = Cuon::default();
     }
     /// Lượng cuộn của khung này. `hat` là bước nhỏ nhất gửi đi.
     pub fn buoc(&mut self, dt_ms: f32, tau: f32, hat: i32) -> i32 {
-        let (n, hat) = (self.con.abs(), hat.max(1));
-        if n == 0 {
+        if self.con == 0 {
             return 0;
         }
-        let muon = n as f32 * (1.0 - (-dt_ms.max(1.0) / tau.max(1.0)).exp());
-        let mut d = ((muon / hat as f32).round() as i32).max(1) * hat;
-        if n - d < hat {
+        let (chieu, hat) = (self.con.signum(), hat.max(1));
+        self.lx.buoc(dt_ms.max(1.0), tau);
+        let n = self.con.abs();
+        let toi = (n as f32 - self.lx.lech * chieu as f32).max(0.0);
+        let mut d = ((toi / hat as f32).round() as i32).max(1) * hat;
+        if n - d < hat || self.lx.lech * chieu as f32 <= hat as f32 / 2.0 {
             d = n;
         }
-        let d = d * self.con.signum();
-        self.con -= d;
-        d
+        self.con -= d * chieu;
+        if self.con == 0 {
+            self.lx = LoXo::default();
+        }
+        d * chieu
+    }
+}
+
+/// Hình cửa sổ cũ mờ dần và lùi nhẹ ra sau khi đổi cửa sổ. `lech` 1 là còn nguyên, 0 là biến hẳn.
+#[derive(Clone, Copy, Debug)]
+pub struct Mo {
+    pub lx: LoXo,
+    tau: f32,
+}
+/// Độ đậm lúc bắt đầu: hơi trong ngay từ khung đầu để thấy cửa sổ mới đã tới.
+pub const DAM: f32 = 0.92;
+impl Mo {
+    /// `ms`: tới lúc này thì đã mờ khoảng 95%.
+    pub fn moi(ms: u32) -> Mo {
+        let tau = ms as f32 / 4.0;
+        Mo { lx: LoXo { lech: 1.0, v: 0.6 / tau }, tau }
+    }
+    /// Đổi ý giữa chừng, quay lại cửa sổ vừa rời: đi tiếp từ đúng chỗ mắt đang thấy.
+    pub fn quay_lai(&self, ms: u32) -> Mo {
+        Mo { lx: LoXo { lech: ((1.0 - self.dam()) / DAM).clamp(0.0, 1.0), v: 0.0 }, ..Mo::moi(ms) }
+    }
+    pub fn buoc(&mut self, dt: f32) {
+        self.lx.buoc(dt, self.tau);
+    }
+    pub fn dam(&self) -> f32 {
+        DAM * self.lx.lech.clamp(0.0, 1.0)
+    }
+    pub fn co(&self) -> f32 {
+        1.0 - 0.035 * (1.0 - self.lx.lech.clamp(0.0, 1.0))
+    }
+    pub fn xong(&self) -> bool {
+        self.lx.lech < 0.012
     }
 }
 
@@ -234,6 +296,58 @@ mod tests {
         assert_eq!(chay(&mut c, 16.0, TAU_CUON, 8).iter().sum::<i32>(), -NAC);
     }
     #[test]
+    fn lan_don_thi_toc_do_len_deu_khong_rang_cua() {
+        // một nấc mỗi 48 ms, 60 Hz: sau khi đã vào đà, bước lớn nhất và nhỏ nhất không được chênh quá xa
+        let mut c = Cuon::default();
+        let mut v = vec![];
+        for f in 0..60 {
+            if f % 3 == 0 {
+                c.them(NAC);
+            }
+            v.push(c.buoc(16.0, TAU_CUON, 1));
+        }
+        let (lon, nho) = (v[20..].iter().max().unwrap(), v[20..].iter().min().unwrap());
+        assert!(*lon as f32 / (*nho as f32) < 1.25, "{v:?}");
+    }
+    #[test]
+    fn lo_xo_khong_phu_thuoc_do_dai_khung_va_khong_vot() {
+        let chay = |dt: f32| {
+            let mut l = LoXo { lech: 100.0, v: 0.0 };
+            let mut t = 0.0;
+            while t < 96.0 {
+                l.buoc(dt, 40.0);
+                assert!(l.lech >= 0.0);
+                t += dt;
+            }
+            l.lech
+        };
+        assert!((chay(16.0) - chay(4.0)).abs() < 0.05);
+        assert_eq!(nan_nhip(17.9, 16.7), 16.7);
+        assert_eq!(nan_nhip(31.0, 16.7), 33.4);
+        assert_eq!(nan_nhip(25.0, 16.7), 25.0);
+        assert_eq!(nan_nhip(900.0, 16.7), 50.0);
+    }
+    #[test]
+    fn doi_cua_so_mo_dung_han_va_doi_y_khong_khung() {
+        let mut m = Mo::moi(MS_MO);
+        m.buoc(16.0);
+        assert!(m.dam() < 0.82, "khung đầu phải thấy cửa sổ mới: {}", m.dam());
+        let mut t = 16.0;
+        while !m.xong() {
+            m.buoc(16.0);
+            t += 16.0;
+        }
+        assert!((150.0..=260.0).contains(&t), "{t}");
+        // đang mờ dở A trên B thì quay lại A: màu trộn trước và sau phải trùng nhau
+        let mut m = Mo::moi(MS_MO);
+        for _ in 0..4 {
+            m.buoc(16.0);
+        }
+        let truoc = m.dam(); // phần của A trên màn
+        let sau = 1.0 - m.quay_lai(MS_MO).dam(); // giờ B nằm trên, A là phần còn lại
+        assert!((truoc - sau).abs() < 0.01, "{truoc} {sau}");
+    }
+    #[test]
     fn dieu_tiet_ha_muc_roi_thu_lai() {
         let mut d = DieuTiet::default();
         d.sau(10, 4, 0);
@@ -286,7 +400,5 @@ mod tests {
         assert_eq!(a.giao(&Khung { l: 100, ..b }), None);
         assert!(a.phu(&Khung { l: 1, t: 1, r: 9, b: 9 }) && !a.phu(&b));
         assert_eq!(phan_vi(&[1.0, 2.0, 3.0], 50.0), 2.0);
-        assert_eq!(ease_out(0.0), 0.0);
-        assert_eq!(ease_out(1.0), 1.0);
     }
 }

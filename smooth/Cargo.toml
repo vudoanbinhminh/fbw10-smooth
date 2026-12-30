@@ -1,6 +1,6 @@
 [package]
 name = "smooth"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Smooth: chuyển động mượt cho Windows 10, không chèn mã, tắt là về như cũ"
 publish = false

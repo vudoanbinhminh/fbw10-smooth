@@ -672,6 +672,20 @@ if ($loai -eq 'wpf') {
             let dung = cac.iter().all(|v| v.last().map(|x| x.0) == Some(ca));
             let chia = cac.iter().filter(|v| v.len() > 1).count();
             k.xem(&format!("ô {lop}: có Smooth thì đi từng chút và tới đúng chỗ"), dung && chia >= 4, format!("5 nấc, (chỗ, ms): {}; không có Smooth thì đi {ca}", cac.iter().map(|v| format!("{v:?}")).collect::<Vec<_>>().join(" ")));
+            if lop == "EDIT" {
+                let b0 = vt();
+                for _ in 0..8 {
+                    lan(-120, 0x4D53_4D44);
+                }
+                bom(30);
+                let bam = |co| INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: co, ..Default::default() } } };
+                SendInput(&[bam(MOUSEEVENTF_LEFTDOWN), bam(MOUSEEVENTF_LEFTUP)], std::mem::size_of::<INPUT>() as i32);
+                bom(20);
+                let luc = vt() - b0;
+                bom(500);
+                let sau = vt() - b0;
+                k.xem("đang trượt mà bấm chuột thì dừng ngay", sau < 8 * ca && sau - luc <= 1, format!("lúc bấm ở dòng {luc}, nửa giây sau ở {sau}, đi hết sẽ là {}", 8 * ca));
+            }
             gui("tam-nghi|1");
             bom(200);
             let _ = DestroyWindow(e);

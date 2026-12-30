@@ -72,7 +72,7 @@ pub fn chay() {
 }
 
 unsafe extern "system" fn moc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
-    // rê chuột, bấm: đi thẳng, không làm gì thêm
+    // rê chuột đi thẳng, không làm gì thêm
     if code == HC_ACTION as i32 && w.0 as u32 == WM_MOUSEWHEEL {
         let e = &*(l.0 as *const MSLLHOOKSTRUCT);
         let d = (e.mouseData >> 16) as i16 as i32;
@@ -84,6 +84,9 @@ unsafe extern "system" fn moc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 }
             }
         }
+    }
+    if matches!(w.0 as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
+        nhip::bam_chuot();
     }
     CallNextHookEx(None, code, w, l)
 }
