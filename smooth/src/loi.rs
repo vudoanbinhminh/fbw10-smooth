@@ -116,25 +116,36 @@ impl DieuTiet {
 /// Cách đối xử với chỗ đang được cuộn, suy từ lớp cửa sổ.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CachCuon {
-    /// Để yên: app tự cuộn mượt, hoặc app hiểu sai bước cuộn nhỏ.
+    /// Để yên: app tự cuộn mượt, hoặc chia nhỏ ra chỉ làm hỏng thêm.
     DeYen,
-    Muot,
+    /// App đi được theo bước lăn nhỏ: chia nấc thành nhiều bước.
+    Nho,
+    /// Ô gom đủ một nấc mới nhảy, nhưng đi được từng dòng: chia nấc thành từng dòng.
+    Dong,
+}
+/// Đổi quãng đường cuộn thành số dòng đã phải đi. Dòng đầu tiên đi ngay từ khung đầu.
+pub fn so_dong(tong: i32, dong_moi_nac: i32) -> i32 {
+    let n = (tong.abs() * dong_moi_nac + NAC - 1) / NAC;
+    n * tong.signum()
 }
 /// App tự cuộn mượt sẵn: khi app này ở phía trước thì gỡ hẳn móc chuột.
 pub fn tu_muot(lop: &str) -> bool {
     lop.starts_with("Chrome_") || lop.starts_with("Mozilla") || lop == "ApplicationFrameWindow" || lop == "Windows.UI.Core.CoreWindow"
 }
-/// `lop` là lớp của ô ngay dưới con trỏ. Chỉ nhận những lớp đã biết là đi được từng bước nhỏ.
-/// SysListView32, SysTreeView32, RichEdit đã thử trên Windows thật: chúng gom đủ một nấc mới nhảy, chia nhỏ ra
-/// chỉ làm chậm đi, nên để yên. WPF (HwndWrapper) chỉ xem dấu, chia nhỏ sẽ cuộn quá đà.
+/// `lop` là lớp của ô ngay dưới con trỏ. Xếp loại theo kết quả thử trên Windows Server 2022 (kiem/):
+/// - Edit (Notepad), danh sách, cây: gom đủ nấc mới nhảy, phải đi theo dòng.
+/// - DirectUIHWND (File Explorer): gom đủ nấc mới nhảy và không có lệnh đi từng dòng, đành để yên.
+/// - RichEdit: đã tự trượt. WPF (HwndWrapper): chỉ xem dấu của bước lăn, chia nhỏ sẽ cuộn quá đà.
+/// - Office, Scintilla: chưa thử được, xếp vào nhóm bước nhỏ vì chúng nhận bàn di chuột theo cách này.
 pub fn cach_cuon(lop: &str) -> CachCuon {
-    const DUNG: &[&str] = &[
-        "Edit", "ListBox", "ComboLBox", "DirectUIHWND", "Scintilla", "_WwG", "EXCEL7", "mdiClass", "paneClassDC", "Internet Explorer_Server",
-    ];
     // ô trong app .NET mang tên kiểu WindowsForms10.EDIT.app.0...
-    let goc = lop.strip_prefix("WindowsForms10.").and_then(|x| x.split('.').next()).unwrap_or(lop);
-    if DUNG.iter().any(|x| x.eq_ignore_ascii_case(goc)) || goc.eq_ignore_ascii_case("window") && goc != lop {
-        CachCuon::Muot
+    let net = lop.strip_prefix("WindowsForms10.").and_then(|x| x.split('.').next());
+    let goc = net.unwrap_or(lop);
+    let co = |ds: &[&str]| ds.iter().any(|x| x.eq_ignore_ascii_case(goc));
+    if co(&["Edit", "ListBox", "ComboLBox", "SysListView32", "SysTreeView32"]) {
+        CachCuon::Dong
+    } else if co(&["Scintilla", "_WwG", "EXCEL7", "mdiClass", "paneClassDC", "Internet Explorer_Server"]) || net.is_some_and(|x| x == "Window") {
+        CachCuon::Nho
     } else {
         CachCuon::DeYen
     }
@@ -239,12 +250,29 @@ mod tests {
         assert_eq!(d.muc(Muc::Tat, 0), Muc::Tat);
     }
     #[test]
+    fn di_theo_dong_du_so_dong_va_dong_dau_di_ngay() {
+        for moi_nac in [1, 3, 5, 10] {
+            let mut c = Cuon::default();
+            c.them(-2 * NAC);
+            let (mut tong, mut da, mut khung) = (0, 0, 0);
+            while !c.xong() {
+                tong += c.buoc(16.7, TAU_CUON, 8);
+                let d = so_dong(tong, moi_nac);
+                assert!(khung > 0 || d != 0, "dòng đầu phải đi ở khung đầu");
+                assert!(d <= da, "không được lùi lại");
+                da = d;
+                khung += 1;
+            }
+            assert_eq!(da, -2 * moi_nac);
+        }
+    }
+    #[test]
     fn phan_loai_lop() {
-        assert_eq!(cach_cuon("Edit"), CachCuon::Muot);
+        assert_eq!(cach_cuon("Edit"), CachCuon::Dong);
         assert_eq!(cach_cuon("RICHEDIT50W"), CachCuon::DeYen);
-        assert_eq!(cach_cuon("SysListView32"), CachCuon::DeYen);
-        assert_eq!(cach_cuon("WindowsForms10.EDIT.app.0.141b42a_r8_ad1"), CachCuon::Muot);
-        assert_eq!(cach_cuon("WindowsForms10.SysListView32.app.0.1"), CachCuon::DeYen);
+        assert_eq!(cach_cuon("DirectUIHWND"), CachCuon::DeYen);
+        assert_eq!(cach_cuon("WindowsForms10.EDIT.app.0.141b42a_r8_ad1"), CachCuon::Dong);
+        assert_eq!(cach_cuon("WindowsForms10.Window.8.app.0.8d6b6_r9_ad1"), CachCuon::Nho);
         assert_eq!(cach_cuon("HwndWrapper[App;;1]"), CachCuon::DeYen, "WPF chỉ xem dấu, sẽ cuộn quá đà");
         assert_eq!(cach_cuon("Chrome_RenderWidgetHostHWND"), CachCuon::DeYen);
         assert!(tu_muot("Chrome_WidgetWin_1") && !tu_muot("Notepad"));

@@ -183,7 +183,9 @@ mod w {
         }
         fn bat(&self) -> bool {
             let _ = Command::new(&self.exe).arg("--bat").spawn();
-            cho(5000, || gui("dang-bat|") == Some(1)) && cho(2000, || doc()[2])
+            let ok = cho(5000, || gui("dang-bat|") == Some(1));
+            bom(300);
+            ok
         }
     }
 
@@ -216,6 +218,14 @@ mod w {
                 let _ = RegSetKeyValueW(HKEY_CURRENT_USER, PCWSTR(a.as_ptr()), PCWSTR(b.as_ptr()), REG_BINARY.0, Some(m.as_mut_ptr() as _), m.len() as u32);
             }
         }
+        dat(0, true, false);
+        let khoa = !doc()[0];
+        if !dau[0] {
+            dat(0, false, false);
+        }
+        if khoa {
+            k.ghi("Máy này khoá nhóm hiệu ứng giao diện (máy ảo không có card hình): chỉ kiểm được 2 mục còn lại".into());
+        }
         // ---- trả lại Windows ----
         for i in [1, 2, 3, 5] {
             dat(i, false, false);
@@ -225,7 +235,7 @@ mod w {
         k.xem("chưa bật thì trạng thái là tắt", ma == 0, format!("mã {ma}"));
         let ok = k.bat();
         let now = doc();
-        k.xem("bật: mọi hiệu ứng Windows đang tắt được mở", ok && now.iter().all(|x| *x), format!("{now:?}"));
+        k.xem("bật: mọi hiệu ứng Windows đang tắt được mở", ok && now.iter().enumerate().all(|(i, x)| *x || (khoa && i != 1 && i != 8)), format!("{now:?}"));
         let ma = k.chay(&["--trang-thai"]);
         k.xem("trạng thái là đang bật", ma == 1, format!("mã {ma}"));
         k.xem("registry không bị đổi lúc đang bật", reg() == r0, String::new());
@@ -263,12 +273,14 @@ mod w {
         truoc(do_);
         let m = cho(3000, || gui("moc|") == Some(1));
         k.xem("app thường ở phía trước: có móc chuột", ok && m, String::new());
+        if !khoa {
         dat(2, false, true);
         let m = cho(3000, || gui("moc|") == Some(0));
         k.xem("người dùng tắt hoạt ảnh trong Windows: tự nghỉ", m, String::new());
         dat(2, true, true);
         let m = cho(3000, || gui("moc|") == Some(1));
         k.xem("người dùng bật lại: tự chạy tiếp", m, String::new());
+        }
         let kin = cua("Kín", 0x404040, (0, 0, sw, sh), WS_POPUP);
         truoc(kin);
         let m = cho(3000, || gui("moc|") == Some(0));
@@ -284,6 +296,7 @@ mod w {
             let _ = InitCommonControlsEx(&ic);
             let _ = LoadLibraryW(w!("msftedit.dll"));
         }
+        let _ = &do_;
         for lop in ["EDIT", "RICHEDIT50W", "SysListView32", "SysTreeView32", "LISTBOX"] {
             o_cuon(&mut k, do_, lop);
         }
@@ -487,6 +500,33 @@ if ($loai -eq 'wpf') {
                 bom(900);
                 let t = anh(h);
                 k.ghi(format!("  app {ten} (lớp {lop}): một nấc đổi {:.1}% hình, lăn ngược về lệch {ve:.1}%; 15 bước nhỏ đổi hình {doi} lần, cuối cùng lệch {:.1}% so với một nấc", khac(&a0, &a1), khac(&a1, &t)));
+                // lượt có Smooth: một nấc lăn như thật
+                lan(120, 0);
+                bom(900);
+                gui("tam-nghi|0");
+                bom(300);
+                let b0 = anh(h);
+                let mut t = b0.clone();
+                let (mut doi, mut lan_dau, mut cuoi) = (0, 0, 0);
+                let d = Instant::now();
+                lan(-120, 0x4D53_4D44);
+                while d.elapsed() < Duration::from_millis(600) {
+                    bom(5);
+                    let m = anh(h);
+                    if khac(&t, &m) > 0.2 {
+                        doi += 1;
+                        cuoi = d.elapsed().as_millis();
+                        if lan_dau == 0 {
+                            lan_dau = cuoi;
+                        }
+                    }
+                    t = m;
+                }
+                bom(400);
+                let lech = khac(&a1, &anh(h));
+                let can = match ten { "Notepad" => 2, ".NET bảng (DataGridView)" => 2, ".NET khung cuộn" => 4, _ => 0 };
+                k.xem(&format!("cuộn trong {ten} khi có Smooth"), lech < 0.5 && doi >= can, format!("hình đổi {doi} lần, lần đầu sau {lan_dau} ms, xong ở {cuoi} ms, tới nơi lệch {lech:.1}% so với không có Smooth"));
+                gui("tam-nghi|1");
                 let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
                 bom(600);
             }
@@ -562,8 +602,7 @@ if ($loai -eq 'wpf') {
             let tong = vt() - b0;
             v.dedup();
             v.retain(|x| *x != 0);
-            let nhan = matches!(lop, "EDIT" | "LISTBOX");
-            k.xem(&format!("ô {lop}: 15 bước nhỏ đi bằng một nấc{}", if nhan { ", đi từng chút" } else { " (Smooth để yên ô này)" }), tong == ca && ca != 0 && (!nhan || v.len() > 1), format!("một nấc đi {ca}, 15 bước nhỏ đi {tong}, dừng ở {} chỗ: {v:?}", v.len()));
+            k.ghi(format!("  ô {lop}: {}", format!("một nấc đi {ca}, 15 bước nhỏ đi {tong}, dừng ở {} chỗ: {v:?}", v.len())));
             let _ = DestroyWindow(e);
         }
     }

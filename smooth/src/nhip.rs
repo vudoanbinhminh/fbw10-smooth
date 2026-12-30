@@ -26,7 +26,7 @@ pub struct Lenh {
 }
 static LENH: Mutex<Lenh> = Mutex::new(Lenh { chay: false, cuon: false, cua_so: false, muc: Muc::DayDu });
 static LUONG: AtomicU32 = AtomicU32::new(0);
-static CHO: Mutex<(i32, i32, i32, i32)> = Mutex::new((0, 8, 0, 0)); // (lượng lăn, hạt, x, y)
+static CHO: Mutex<(i32, CachCuon, i32, i32)> = Mutex::new((0, CachCuon::Nho, 0, 0)); // (lượng lăn, cách, x, y)
 static SK: AtomicIsize = AtomicIsize::new(0);
 static NHAN_CUON: AtomicBool = AtomicBool::new(false);
 /// App vừa ở phía trước (không tính Smooth), để cửa sổ cài đặt gọi tên.
@@ -46,7 +46,11 @@ pub fn dat(l: Lenh) {
     }
 }
 /// Gọi từ móc chuột. Trả về false thì nấc lăn đi thẳng như thường.
-pub fn them_cuon(d: i32, hat: i32, p: POINT) -> bool {
+pub fn them_cuon(d: i32, cach: CachCuon, p: POINT) -> bool {
+    // ô không có thanh cuộn thì nấc lăn vốn được chuyển cho ô cha: để Windows làm việc đó
+    if cach == CachCuon::Dong && (dong_moi_nac() == 0 || unsafe { GetWindowLongW(WindowFromPoint(p), GWL_STYLE) } as u32 & WS_VSCROLL.0 == 0) {
+        return false;
+    }
     let sk = SK.load(Acquire);
     if !NHAN_CUON.load(Acquire) || sk == 0 {
         return false;
@@ -55,9 +59,16 @@ pub fn them_cuon(d: i32, hat: i32, p: POINT) -> bool {
     if c.0.signum() * d.signum() < 0 {
         c.0 = 0;
     }
-    *c = (c.0 + d, hat, p.x, p.y);
+    *c = (c.0 + d, cach, p.x, p.y);
     drop(c);
     unsafe { SetEvent(HANDLE(sk as *mut _)) }.is_ok()
+}
+
+/// Số dòng mỗi nấc theo cài đặt chuột của người dùng. 0: đang đặt cuộn cả trang, không chia ra được.
+fn dong_moi_nac() -> i32 {
+    let mut n = 3u32;
+    unsafe { let _ = SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, Some(&mut n as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); }
+    if (1..=30).contains(&n) { n as i32 } else { 0 }
 }
 
 struct Mo {
@@ -81,7 +92,11 @@ struct May {
     xem_lai: usize,
     mo: Option<Mo>,
     cuon: Cuon,
-    hat: i32,
+    cach: CachCuon,
+    /// quãng đường và số dòng đã đi trong lượt cuộn này, cho cách đi theo dòng
+    tong: i32,
+    dong: i32,
+    moi_nac: i32,
     cho_cuon: HWND,
     cuon_khung: (u32, u32),
     truoc_khung: Option<Instant>,
@@ -107,7 +122,10 @@ pub fn chay() {
                 xem_lai: 0,
                 mo: None,
                 cuon: Cuon::default(),
-                hat: 8,
+                cach: CachCuon::Nho,
+                tong: 0,
+                dong: 0,
+                moi_nac: 3,
                 cho_cuon: HWND::default(),
                 cuon_khung: (0, 0),
                 truoc_khung: None,
@@ -412,15 +430,20 @@ impl May {
         if c.0 == 0 {
             return;
         }
-        let (d, hat, x, y) = std::mem::replace(&mut *c, (0, 8, 0, 0));
+        let (d, cach, x, y) = std::mem::replace(&mut *c, (0, CachCuon::Nho, 0, 0));
         drop(c);
+        if self.cuon.xong() || self.tong.signum() * d.signum() < 0 {
+            self.tong = 0;
+            self.dong = 0;
+        }
         if self.cuon.xong() {
             self.cuon_khung = (0, 0);
+            self.moi_nac = dong_moi_nac();
             self.cho_cuon = unsafe { WindowFromPoint(POINT { x, y }) };
             SO[3].fetch_add(1, Relaxed);
         }
         self.cuon.them(d);
-        self.hat = hat;
+        self.cach = cach;
     }
     fn khung_cuon(&mut self, dt: f32, tre: bool) {
         // chuột đã sang ô khác hoặc vừa giữ Ctrl: dừng ngay, nếu không sẽ cuộn nhầm chỗ hoặc thành phóng to
@@ -431,9 +454,17 @@ impl May {
             return;
         }
         // máy bận thì chia ít bước hơn và dứt sớm, chứ không quay về nhảy cả nấc giữa chừng
-        let (tau, hat) = if self.muc() == Muc::DayDu { (TAU_CUON, self.hat) } else { (TAU_CUON / 2.0, self.hat.max(24)) };
+        let (tau, hat) = if self.muc() == Muc::DayDu { (TAU_CUON, 8) } else { (TAU_CUON / 2.0, 24) };
         let d = self.cuon.buoc(dt, tau, hat);
-        if d != 0 {
+        self.tong += d;
+        if self.cach == CachCuon::Dong {
+            let toi = so_dong(self.tong, self.moi_nac);
+            let lenh = if toi < self.dong { SB_LINEDOWN } else { SB_LINEUP };
+            for _ in 0..(toi - self.dong).abs() {
+                unsafe { let _ = PostMessageW(Some(self.cho_cuon), WM_VSCROLL, WPARAM(lenh.0 as usize), LPARAM(0)); }
+            }
+            self.dong = toi;
+        } else if d != 0 {
             gui_cuon(d, DAU_MINH);
         }
         self.cuon_khung.0 += 1;

@@ -78,8 +78,8 @@ unsafe extern "system" fn moc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         let d = (e.mouseData >> 16) as i16 as i32;
         let gia = e.flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED) != 0;
         if e.dwExtraInfo != DAU_MINH && (!gia || e.dwExtraInfo == DAU_DO) && nen_muot(d, e.pt) {
-            if let Some(hat) = nhan(e.pt) {
-                if nhip::them_cuon(d, hat, e.pt) {
+            if let Some(c) = nhan(e.pt) {
+                if nhip::them_cuon(d, c, e.pt) {
                     return LRESULT(1);
                 }
             }
@@ -102,12 +102,12 @@ fn nen_muot(d: i32, _: POINT) -> bool {
 struct Nho {
     h: isize,
     pid: u32,
-    hat: Option<i32>,
+    cach: Option<CachCuon>,
 }
 thread_local!(static NHO: RefCell<Vec<Nho>> = const { RefCell::new(Vec::new()) });
 
 /// Ô dưới con trỏ có nên cuộn mượt không. Kết quả được nhớ lại nên lần sau chỉ là một phép tra.
-fn nhan(p: POINT) -> Option<i32> {
+fn nhan(p: POINT) -> Option<CachCuon> {
     let h = unsafe { WindowFromPoint(p) };
     if h.is_invalid() {
         return None;
@@ -119,23 +119,25 @@ fn nhan(p: POINT) -> Option<i32> {
             n.clear();
         }
         if let Some(x) = n.iter().find(|x| x.h == h.0 as isize && x.pid == pd) {
-            return x.hat;
+            return x.cach;
         }
-        let hat = xet(h, pd);
-        n.push(Nho { h: h.0 as isize, pid: pd, hat });
-        hat
+        let cach = xet(h, pd);
+        n.push(Nho { h: h.0 as isize, pid: pd, cach });
+        cach
     })
 }
-fn xet(h: HWND, pd: u32) -> Option<i32> {
+fn xet(h: HWND, pd: u32) -> Option<CachCuon> {
     let exe = ten_exe(pd);
     let (them, tru) = DS.lock().map(|d| d.clone()).unwrap_or_default();
     if co_trong(&tru, &exe) || !gui_duoc_vao(pd) {
         return None;
     }
-    if co_trong(&them, &exe) || cach_cuon(&lop(h)) == CachCuon::Muot {
-        Some(8)
-    } else {
-        None
+    let l = lop(h);
+    match cach_cuon(&l) {
+        // danh sách kiểu biểu tượng không cuộn theo dòng
+        CachCuon::Dong if l.contains("SysListView32") && unsafe { GetWindowLongW(h, GWL_STYLE) } & 3 != 1 => None,
+        CachCuon::DeYen => co_trong(&them, &exe).then_some(CachCuon::Nho),
+        c => Some(c),
     }
 }
 /// Windows chặn ngầm việc gửi thao tác vào app chạy quyền quản trị, không báo lỗi. Nuốt nấc lăn ở đó là

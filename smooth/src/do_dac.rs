@@ -57,7 +57,9 @@ fn bom(tin: f32) {
 unsafe extern "system" fn nghe_edit(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
     match m {
         WM_MOUSEMOVE if GetMessageExtraInfo().0 as usize == DAU_RE => RE.set(qpc()),
-        WM_MOUSEWHEEL => LAN.with(|x| x.borrow_mut().push((qpc(), (w.0 >> 16) as i16 as i32))),
+        // số dòng của từng bước, dù tới dưới dạng nấc lăn hay lệnh đi từng dòng
+        WM_MOUSEWHEEL => LAN.with(|x| x.borrow_mut().push((qpc(), (w.0 >> 16) as i16 as i32 / 40))),
+        WM_VSCROLL => LAN.with(|x| x.borrow_mut().push((qpc(), 1))),
         _ => {}
     }
     DefSubclassProc(h, m, w, l)
@@ -399,7 +401,7 @@ pub fn chay(ra: Option<&str>) -> i32 {
         v(&mut o, "Lăn chuột: app nhận sau, trung vị (ms)", &mut tat.lan_dau, &mut bat.lan_dau, 50.0, 2);
         v(&mut o, "Lăn chuột: app nhận sau, 95% dưới mức (ms)", &mut tat.lan_dau, &mut bat.lan_dau, 95.0, 2);
         dong(&mut o, "Một nấc lăn chia thành số bước", tat.so_buoc.to_string(), bat.so_buoc.to_string());
-        dong(&mut o, "Bước nhảy lớn nhất (120 là cả nấc)", tat.buoc_lon.to_string(), bat.buoc_lon.to_string());
+        dong(&mut o, "Bước nhảy lớn nhất (số dòng)", tat.buoc_lon.to_string(), bat.buoc_lon.to_string());
         dong(&mut o, "Số dòng đi được sau một nấc", tat.dong.to_string(), bat.dong.to_string());
         v(&mut o, "Đổi cửa sổ: nhận chuột sau, trung vị (ms)", &mut tat.san_sang, &mut bat.san_sang, 50.0, 2);
         for (ten, x, y) in [("cuộn", &mut tat.khung_cuon, &mut bat.khung_cuon), ("đổi cửa sổ", &mut tat.khung_doi, &mut bat.khung_doi)] {

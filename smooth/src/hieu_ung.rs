@@ -39,6 +39,8 @@ pub const DS: &[Muc] = &[
 ];
 /// Mục cho biết người dùng muốn giảm chuyển động (Cài đặt > Dễ truy cập > Hiện hoạt ảnh).
 const TRONG_APP: u32 = 0x1043;
+/// Công tắc chung của mọi hiệu ứng giao diện.
+const CHUNG: u32 = 0x103F;
 
 pub fn doc(x: &Muc) -> Option<bool> {
     unsafe {
@@ -100,11 +102,14 @@ pub fn bat() -> usize {
     tra_lai(); // sổ cũ còn sót thì khép lại trước
     let (id, luc) = phien();
     let mut s = format!("{id} {luc}\n");
-    let mut n = 0;
+    let (mut n, mut khoa) = (0, false);
     // Công tắc chung đứng đầu: khi nó tắt, các mục sau đều đọc ra là tắt dù thật ra đang bật,
     // nên phải mở nó xong mới đọc mục kế tiếp.
     for x in DS {
         if doc(x) != Some(false) {
+            continue;
+        }
+        if khoa && x.kieu == Kieu::Pv {
             continue;
         }
         s += &format!("{:x}\n", x.ghi);
@@ -112,8 +117,11 @@ pub fn bat() -> usize {
             nk!("không ghi được sổ hoàn tác, dừng bật hiệu ứng");
             break;
         }
-        // đọc lại mới tính: có máy (máy ảo, máy bị quản trị khoá) nhận lệnh mà không đổi
-        n += (ghi(x, true) && doc(x) == Some(true)) as usize;
+        // đọc lại mới tính: có máy (máy ảo của GitHub chẳng hạn) nhận lệnh mà không đổi
+        let duoc = ghi(x, true) && doc(x) == Some(true);
+        n += duoc as usize;
+        // Công tắc chung không mở được thì mọi mục kiểu này đều đọc ra là tắt, không biết giá trị thật: đừng đụng.
+        khoa |= !duoc && x.ghi == CHUNG;
     }
     if n > 0 {
         bao();
