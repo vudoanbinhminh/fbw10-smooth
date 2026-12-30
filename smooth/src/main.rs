@@ -48,6 +48,8 @@ pub mod may {
         std::panic::set_hook(Box::new(|i| nk!("HỎNG: {i}")));
         let a: Vec<String> = std::env::args().skip(1).collect();
         match a.first().map(String::as_str) {
+            // lúc đăng nhập: người dùng đã tự tắt Smooth thì để yên
+            Some("--tu-chay") if !Ini::doc(ID).bat("bat", true) => 0,
             Some("--bat") | Some("--tu-chay") => {
                 if nen::gui("bat", "").is_some() {
                     return 0;

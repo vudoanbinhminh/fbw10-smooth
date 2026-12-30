@@ -216,6 +216,9 @@ mod w {
         let ma = k.chay(&["--tat"]);
         k.xem("tắt lần nữa vẫn an toàn", ma == 0 && doc() == tat && ipc().is_none(), format!("mã {ma}"));
 
+        let ma = k.chay(&["--tu-chay"]);
+        k.xem("đã tắt thì lần đăng nhập sau không tự chạy", ma == 0 && ipc().is_none(), format!("mã {ma}"));
+
         k.bat();
         let p = ipc().map(|h| unsafe { let mut p = 0; GetWindowThreadProcessId(h, Some(&mut p)); p }).unwrap_or(0);
         let t = Instant::now();
