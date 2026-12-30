@@ -1,0 +1,52 @@
+# Build đúng một lần trên Linux, rồi chạy chính tệp .exe đó trên Windows Server 2022 (cùng đời giao diện với Windows 10).
+name: Thử trên Windows
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu && rustup default stable
+      - run: sudo apt-get update -q && sudo apt-get install -yq gcc-mingw-w64-x86-64
+      - run: cargo test -p smooth
+      - run: CARGO_TARGET_DIR=$PWD/target ./build.sh && mkdir ra && cp target/x86_64-pc-windows-gnu/release/*.exe ra/ && sha256sum ra/*
+      - uses: actions/upload-artifact@v4
+        with: { name: exe, path: ra, retention-days: 7 }
+  windows:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: exe, path: exe }
+      - name: Kiểm
+        id: kiem
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $p = Start-Process exe\kiem.exe -ArgumentList "exe\MonikaSmooth.exe","ra" -PassThru -Wait
+          Get-Content ra\kiem.txt -Encoding utf8
+          exit $p.ExitCode
+      - name: Đo
+        if: always()
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          Start-Process exe\MonikaSmooth.exe -ArgumentList "--do","ra\do.txt" -Wait
+          Get-Content ra\do.txt -Encoding utf8
+      - name: Nhật ký
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Content "ra\cai-dat\nhat-ky\smooth.log","$env:LOCALAPPDATA\MonikaRust\nhat-ky\smooth.log" -Encoding utf8 -ErrorAction SilentlyContinue
+          Get-ChildItem ra\*.bmp | ForEach-Object { Add-Type -AssemblyName System.Drawing; $b=[Drawing.Bitmap]::new($_.FullName); $b.Save(($_.FullName -replace 'bmp$','png')); $b.Dispose(); Remove-Item $_.FullName }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ket-qua, path: ra, retention-days: 7 }
+      - if: steps.kiem.outcome == 'failure'
+        run: exit 1
