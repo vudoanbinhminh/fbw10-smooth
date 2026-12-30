@@ -1,0 +1,6 @@
+# Rust 1.101 + GNU ld trước 2.44 (bản có sẵn trên Ubuntu 24.04) tạo ra .exe chết ngay khi mở trên Windows thật
+# (rust-lang/rust#168322), dù Wine vẫn chạy. Giữ 1.100.1 cho tới khi có mingw mới hơn.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+targets = ["x86_64-pc-windows-gnu"]

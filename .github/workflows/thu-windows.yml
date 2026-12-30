@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu && rustup default stable
+      - run: rustup toolchain install
       - run: sudo apt-get update -q && sudo apt-get install -yq gcc-mingw-w64-x86-64
       - run: cargo test -p smooth
       - run: CARGO_TARGET_DIR=$PWD/target ./build.sh && mkdir ra && cp target/x86_64-pc-windows-gnu/release/*.exe ra/ && sha256sum ra/*
