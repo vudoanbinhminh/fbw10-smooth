@@ -430,12 +430,9 @@ impl May {
             self.cuon.huy();
             return;
         }
-        let tau = match self.muc() {
-            Muc::DayDu => TAU_CUON,
-            Muc::Gon => TAU_CUON / 2.0,
-            Muc::Tat => 0.0,
-        };
-        let d = self.cuon.buoc(if tau == 0.0 { 1000.0 } else { dt }, tau, self.hat);
+        // máy bận thì chia ít bước hơn và dứt sớm, chứ không quay về nhảy cả nấc giữa chừng
+        let (tau, hat) = if self.muc() == Muc::DayDu { (TAU_CUON, self.hat) } else { (TAU_CUON / 2.0, self.hat.max(24)) };
+        let d = self.cuon.buoc(dt, tau, hat);
         if d != 0 {
             gui_cuon(d, DAU_MINH);
         }

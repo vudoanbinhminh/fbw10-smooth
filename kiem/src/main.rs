@@ -197,6 +197,25 @@ mod w {
         let r0 = reg();
         k.ghi(format!("Hiệu ứng ban đầu: {dau:?}"));
 
+        // máy này có cho đổi hiệu ứng không?
+        unsafe {
+            let d = GetDC(None);
+            let bit = GetDeviceCaps(Some(d), BITSPIXEL);
+            ReleaseDC(None, d);
+            k.ghi(format!("Từ xa: {}, {bit} bit màu, CPU chậm: {}", GetSystemMetrics(SM_REMOTESESSION), GetSystemMetrics(SM_SLOWMACHINE)));
+            for co in [0u32, 2, 3] {
+                let r = SystemParametersInfoW(SYSTEM_PARAMETERS_INFO_ACTION(0x103F), 0, Some(1 as *mut c_void), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(co));
+                let r2 = SystemParametersInfoW(SYSTEM_PARAMETERS_INFO_ACTION(0x1043), 0, Some(1 as *mut c_void), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(co));
+                k.ghi(format!("  đặt giao diện + trong app, cờ {co}: {r:?} {r2:?} -> {:?}, registry {:02x?}", doc(), reg()[0]));
+            }
+            dat(0, dau[0], false);
+            dat(2, dau[2], false);
+            let mut m = r0[0].clone();
+            if !m.is_empty() {
+                let (a, b) = (wide("Control Panel\\Desktop"), wide("UserPreferencesMask"));
+                let _ = RegSetKeyValueW(HKEY_CURRENT_USER, PCWSTR(a.as_ptr()), PCWSTR(b.as_ptr()), REG_BINARY.0, Some(m.as_mut_ptr() as _), m.len() as u32);
+            }
+        }
         // ---- trả lại Windows ----
         for i in [1, 2, 3, 5] {
             dat(i, false, false);
@@ -268,6 +287,7 @@ mod w {
         for lop in ["EDIT", "RICHEDIT50W", "SysListView32", "SysTreeView32", "LISTBOX"] {
             o_cuon(&mut k, do_, lop);
         }
+        app_that(&mut k, &ra);
         gui("tam-nghi|0");
 
         // ---- chuyển êm giữa hai cửa sổ: nhìn điểm ảnh thật trên màn hình ----
@@ -282,6 +302,7 @@ mod w {
             bom(200);
             let mut giua = 0;
             let mut dai = 0.0f64;
+            let mut chop = 0;
             let mut mau = vec![];
             for i in 0..8 {
                 let h = if i % 2 == 0 { xanh } else { do_ };
@@ -299,6 +320,9 @@ mod w {
                 unsafe { ReleaseDC(None, dc) };
                 let tron: Vec<_> = v.iter().filter(|(_, c)| c & 0xFF > 12 && c & 0xFF < 243 && (c >> 16) & 0xFF > 12).collect();
                 giua += tron.len();
+                // lỗi hay gặp: cửa sổ mới lộ ra nguyên vẹn một khung rồi tấm phủ mới tới
+                let moi = if i % 2 == 0 { 0xFF0000 } else { 0x0000FF };
+                chop += (v.iter().position(|x| x.1 == moi) < v.iter().position(|x| x.1 != 0xFF0000 && x.1 != 0x0000FF) && !tron.is_empty()) as i32;
                 if let Some(x) = tron.last() {
                     dai = dai.max(x.0);
                 }
@@ -310,7 +334,7 @@ mod w {
             if che == "1" {
                 k.xem("lúc nghỉ thì đổi cửa sổ nhảy thẳng", giua == 0, format!("{giua} màu trung gian"));
             } else {
-                k.xem("lúc chạy thì đổi cửa sổ có chuyển êm", giua >= 16, format!("{giua} màu trung gian trong 8 lần, dài nhất {dai:.0} ms"));
+                k.xem("lúc chạy thì đổi cửa sổ có chuyển êm", giua >= 8 && chop == 0, format!("{giua} màu trung gian trong 8 lần, dài nhất {dai:.0} ms, chớp hình mới rồi mới mờ: {chop} lần"));
             }
         }
         // chụp giữa chừng một lần chuyển
@@ -354,6 +378,120 @@ mod w {
         k.ghi(s);
         let _ = std::fs::write(ra.join("kiem.txt"), format!("\u{feff}{}", k.nk));
         k.hong
+    }
+    fn anh(h: HWND) -> Vec<u32> {
+        unsafe {
+            let mut r = RECT::default();
+            let _ = GetWindowRect(h, &mut r);
+            let (rw, rh) = (r.right - r.left, r.bottom - r.top);
+            let d = GetDC(None);
+            let m = CreateCompatibleDC(Some(d));
+            let b = CreateCompatibleBitmap(d, rw, rh);
+            let cu = SelectObject(m, b.into());
+            let _ = BitBlt(m, 0, 0, rw, rh, Some(d), r.left, r.top, SRCCOPY);
+            let mut bi = BITMAPINFO::default();
+            bi.bmiHeader = BITMAPINFOHEADER { biSize: 40, biWidth: rw, biHeight: -rh, biPlanes: 1, biBitCount: 32, ..Default::default() };
+            let mut px = vec![0u32; (rw * rh).max(0) as usize];
+            GetDIBits(m, b, 0, rh as u32, Some(px.as_mut_ptr() as _), &mut bi, DIB_RGB_COLORS);
+            SelectObject(m, cu);
+            let _ = DeleteObject(b.into());
+            let _ = DeleteDC(m);
+            ReleaseDC(None, d);
+            px
+        }
+    }
+    fn khac(a: &[u32], b: &[u32]) -> f64 {
+        a.iter().zip(b).filter(|(x, y)| x != y).count() as f64 * 100.0 / a.len().max(1) as f64
+    }
+    fn cua_so_hien() -> Vec<HWND> {
+        unsafe extern "system" fn f(h: HWND, l: LPARAM) -> windows::core::BOOL {
+            let mut r = RECT::default();
+            let _ = GetWindowRect(h, &mut r);
+            if IsWindowVisible(h).as_bool() && r.right - r.left > 200 && r.bottom - r.top > 200 {
+                (*(l.0 as *mut Vec<HWND>)).push(h);
+            }
+            true.into()
+        }
+        let mut v: Vec<HWND> = vec![];
+        unsafe { let _ = EnumWindows(Some(f), LPARAM(&mut v as *mut _ as isize)); }
+        v
+    }
+    /// App thật của Windows: bước cuộn nhỏ có làm hình đổi dần không, và tổng quãng đường có đúng bằng một nấc không.
+    fn app_that(k: &mut Kiem, ra: &Path) {
+        let txt = ra.join("dai.txt");
+        let _ = std::fs::write(&txt, (1..2000).map(|i| format!("dong {i} {}\r\n", "x".repeat(i % 60))).collect::<String>());
+        let ps = ra.join("cua.ps1");
+        let _ = std::fs::write(&ps, r#"param($loai)
+Add-Type -AssemblyName System.Windows.Forms,PresentationFramework
+if ($loai -eq 'wpf') {
+  $w = New-Object Windows.Window; $w.Width=700; $w.Height=500; $s = New-Object Windows.Controls.ScrollViewer; $t = New-Object Windows.Controls.TextBlock
+  $t.Text = (1..800 | % { "dong $_ " + ('x' * ($_ % 50)) }) -join "`n"; $s.Content=$t; $w.Content=$s; [void]$w.ShowDialog()
+} else {
+  $f = New-Object Windows.Forms.Form; $f.Width=700; $f.Height=500
+  if ($loai -eq 'luoi') { $g = New-Object Windows.Forms.DataGridView; $g.ColumnCount=3; $g.Dock='Fill'; 1..400 | % { [void]$g.Rows.Add("a$_","b$($_*7)","c$($_*13)") }; $f.Controls.Add($g) }
+  else { $p = New-Object Windows.Forms.Panel; $p.Dock='Fill'; $p.AutoScroll=$true; $l = New-Object Windows.Forms.Label; $l.AutoSize=$true; $l.Text = (1..600 | % { "dong $_ " + ('x' * ($_ % 50)) }) -join "`n"; $p.Controls.Add($l); $f.Controls.Add($p) }
+  [void]$f.ShowDialog()
+}"#);
+        let ps = ps.canonicalize().map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_string()).unwrap_or_default();
+        let t = txt.canonicalize().map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_string()).unwrap_or_default();
+        let w = |l: &str| vec!["powershell".to_string(), "-sta".into(), "-ExecutionPolicy".into(), "Bypass".into(), "-WindowStyle".into(), "Hidden".into(), "-File".into(), ps.clone(), l.into()];
+        let ds: Vec<(&str, Vec<String>)> = vec![
+            ("Notepad", vec!["notepad".into(), t]),
+            ("File Explorer", vec!["explorer".into(), r"C:\Windows\System32".into()]),
+            (".NET bảng (DataGridView)", w("luoi")),
+            (".NET khung cuộn", w("khung")),
+            ("WPF", w("wpf")),
+            ("Registry Editor", vec!["regedit".into()]),
+        ];
+        for (ten, lenh) in ds {
+            let cu = cua_so_hien();
+            let Ok(mut c) = Command::new(&lenh[0]).args(&lenh[1..]).spawn() else {
+                k.ghi(format!("  app {ten}: không mở được"));
+                continue;
+            };
+            let mut h = HWND::default();
+            cho(15000, || {
+                h = cua_so_hien().into_iter().find(|x| !cu.contains(x)).unwrap_or_default();
+                !h.is_invalid()
+            });
+            if h.is_invalid() {
+                k.ghi(format!("  app {ten}: không thấy cửa sổ"));
+                let _ = c.kill();
+                continue;
+            }
+            bom(2500);
+            unsafe {
+                let _ = SetWindowPos(h, Some(HWND_TOPMOST), 40, 40, 800, 560, SWP_SHOWWINDOW);
+                truoc(h);
+                let _ = SetCursorPos(560, 380);
+                bom(1200);
+                let mut b = [0u16; 128];
+                let n = GetClassNameW(WindowFromPoint(POINT { x: 560, y: 380 }), &mut b);
+                let lop = String::from_utf16_lossy(&b[..n as usize]);
+                let a0 = anh(h);
+                lan(-120, 0);
+                bom(900);
+                let a1 = anh(h);
+                lan(120, 0);
+                bom(900);
+                let mut t = anh(h);
+                let ve = khac(&a0, &t);
+                let mut doi = 0;
+                for _ in 0..15 {
+                    lan(-8, 0);
+                    bom(60);
+                    let m = anh(h);
+                    doi += (khac(&t, &m) > 0.2) as i32;
+                    t = m;
+                }
+                bom(900);
+                let t = anh(h);
+                k.ghi(format!("  app {ten} (lớp {lop}): một nấc đổi {:.1}% hình, lăn ngược về lệch {ve:.1}%; 15 bước nhỏ đổi hình {doi} lần, cuối cùng lệch {:.1}% so với một nấc", khac(&a0, &a1), khac(&a1, &t)));
+                let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+                bom(600);
+            }
+            let _ = c.kill();
+        }
     }
     /// Gửi thẳng 15 bước nhỏ (8) và so với một nấc (120): ô này đi từng chút hay gom đủ mới nhảy, hay đi quá đà?
     fn o_cuon(k: &mut Kiem, cha: HWND, lop: &str) {
@@ -424,7 +562,8 @@ mod w {
             let tong = vt() - b0;
             v.dedup();
             v.retain(|x| *x != 0);
-            k.xem(&format!("ô {lop}: 15 bước nhỏ đi bằng một nấc"), tong == ca && ca != 0, format!("một nấc đi {ca}, 15 bước nhỏ đi {tong}, dừng ở {} chỗ: {v:?}", v.len()));
+            let nhan = matches!(lop, "EDIT" | "LISTBOX");
+            k.xem(&format!("ô {lop}: 15 bước nhỏ đi bằng một nấc{}", if nhan { ", đi từng chút" } else { " (Smooth để yên ô này)" }), tong == ca && ca != 0 && (!nhan || v.len() > 1), format!("một nấc đi {ca}, 15 bước nhỏ đi {tong}, dừng ở {} chỗ: {v:?}", v.len()));
             let _ = DestroyWindow(e);
         }
     }

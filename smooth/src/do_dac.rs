@@ -15,7 +15,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Performance::*;
 use windows::Win32::System::ProcessStatus::*;
 use windows::Win32::System::Threading::*;
-use windows::Win32::System::WindowsProgramming::QueryProcessCycleTime;
+use windows::Win32::System::WindowsProgramming::{QueryIdleProcessorCycleTime, QueryProcessCycleTime};
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
@@ -96,11 +96,24 @@ fn re(d: i32) {
     let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: d, dwFlags: MOUSEEVENTF_MOVE, dwExtraInfo: DAU_RE, ..Default::default() } } };
     unsafe { SendInput(&[i], std::mem::size_of::<INPUT>() as i32) };
 }
+fn len_truoc(h: HWND) {
+    unsafe {
+        let _ = SetForegroundWindow(h);
+        if GetForegroundWindow() != h {
+            // Windows chỉ cho đổi cửa sổ khi vừa có thao tác: bấm giả một phím không ai dùng rồi thử lại
+            let mut i = [INPUT { r#type: INPUT_KEYBOARD, ..Default::default() }; 2];
+            i[0].Anonymous.ki = KEYBDINPUT { wVk: VK_F24, ..Default::default() };
+            i[1].Anonymous.ki = KEYBDINPUT { wVk: VK_F24, dwFlags: KEYEVENTF_KEYUP, ..Default::default() };
+            SendInput(&i, std::mem::size_of::<INPUT>() as i32);
+            let _ = SetForegroundWindow(h);
+        }
+    }
+}
 fn vao_giua(c: &Cua) {
     unsafe {
         let mut r = RECT::default();
         let _ = GetWindowRect(c.e, &mut r);
-        let _ = SetForegroundWindow(c.h);
+        len_truoc(c.h);
         let _ = SetCursorPos((r.left + r.right) / 2, (r.top + r.bottom) / 2);
     }
 }
@@ -109,12 +122,15 @@ fn vao_giua(c: &Cua) {
 fn so100(f: FILETIME) -> u64 {
     ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64
 }
-/// (bận, tổng) của cả máy, đơn vị 100 ns
-fn cpu_may() -> (u64, u64) {
-    let (mut i, mut k, mut u) = Default::default();
-    unsafe { let _ = GetSystemTimes(Some(&mut i), Some(&mut k), Some(&mut u)); }
-    let t = so100(k) + so100(u);
-    (t - so100(i), t)
+/// (chu kỳ rảnh của mọi nhân, đồng hồ chu kỳ, số nhân). Chính xác hơn cách đếm theo nhịp 15 ms của Windows.
+fn cpu_may() -> (u64, u64, u64) {
+    unsafe {
+        let mut n = 0u32;
+        let _ = QueryIdleProcessorCycleTime(&mut n, None);
+        let mut v = vec![0u64; n as usize / 8];
+        let _ = QueryIdleProcessorCycleTime(&mut n, Some(v.as_mut_ptr()));
+        (v.iter().sum(), core::arch::x86_64::_rdtsc(), v.len() as u64)
+    }
 }
 /// Mọi tiến trình của Smooth trừ bộ đo này: (CPU 100 ns, chu kỳ CPU, RAM riêng, RAM đang nằm trong bộ nhớ)
 #[derive(Default, Clone, Copy)]
@@ -231,7 +247,7 @@ fn do_ban<R>(f: impl FnOnce() -> R) -> (f64, Option<f64>, Vec<f64>) {
     let a = cpu_may();
     let (_, k) = ghi_khung(f);
     let b = cpu_may();
-    ((b.0 - a.0) as f64 * 100.0 / (b.1 - a.1).max(1) as f64, g.lay(), k)
+    (100.0 - (b.0 - a.0) as f64 * 100.0 / ((b.1 - a.1).max(1) * a.2.max(1)) as f64, g.lay(), k)
 }
 fn mot_luot(a: &Cua, b: &Cua, k: &mut Kq) {
     unsafe {
@@ -285,7 +301,7 @@ fn mot_luot(a: &Cua, b: &Cua, k: &mut Kq) {
                 let x = if i % 2 == 0 { b } else { a };
                 RE.set(0);
                 let t = qpc();
-                let _ = SetForegroundWindow(x.h);
+                len_truoc(x.h);
                 re(if i % 2 == 0 { 3 } else { -3 });
                 while RE.get() == 0 && ms(qpc() - t) < 200.0 {
                     bom(0.0);

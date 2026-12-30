@@ -112,7 +112,8 @@ pub fn bat() -> usize {
             nk!("không ghi được sổ hoàn tác, dừng bật hiệu ứng");
             break;
         }
-        n += ghi(x, true) as usize;
+        // đọc lại mới tính: có máy (máy ảo, máy bị quản trị khoá) nhận lệnh mà không đổi
+        n += (ghi(x, true) && doc(x) == Some(true)) as usize;
     }
     if n > 0 {
         bao();

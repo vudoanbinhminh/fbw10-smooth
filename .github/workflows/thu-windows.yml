@@ -28,7 +28,6 @@ jobs:
         run: |
           $p = Start-Process exe\MonikaSmooth.exe -ArgumentList "--trang-thai" -PassThru -Wait
           "MonikaSmooth --trang-thai: mã 0x{0:X}" -f $p.ExitCode
-          & cmd /c "exe\kiem.exe 2>&1"; "kiem: mã 0x{0:X}" -f $LASTEXITCODE
           Get-WinEvent -FilterHashtable @{LogName='Application','System'; StartTime=(Get-Date).AddMinutes(-2)} -MaxEvents 15 -ErrorAction SilentlyContinue | Where-Object LevelDisplayName -in 'Error','Warning' | Format-List ProviderName,Id,Message
           exit 0
       - name: Kiểm

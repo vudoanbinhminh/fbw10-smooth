@@ -93,7 +93,7 @@ impl DieuTiet {
         if khung < 4 {
             return;
         }
-        if lo * 4 >= khung {
+        if lo * 2 >= khung {
             self.loi += 1;
             if self.loi >= 2 {
                 self.loi = 0;
@@ -124,13 +124,16 @@ pub enum CachCuon {
 pub fn tu_muot(lop: &str) -> bool {
     lop.starts_with("Chrome_") || lop.starts_with("Mozilla") || lop == "ApplicationFrameWindow" || lop == "Windows.UI.Core.CoreWindow"
 }
-/// `lop` là lớp của ô ngay dưới con trỏ. Chỉ nhận những lớp đã biết là hiểu bước cuộn nhỏ.
+/// `lop` là lớp của ô ngay dưới con trỏ. Chỉ nhận những lớp đã biết là đi được từng bước nhỏ.
+/// SysListView32, SysTreeView32, RichEdit đã thử trên Windows thật: chúng gom đủ một nấc mới nhảy, chia nhỏ ra
+/// chỉ làm chậm đi, nên để yên. WPF (HwndWrapper) chỉ xem dấu, chia nhỏ sẽ cuộn quá đà.
 pub fn cach_cuon(lop: &str) -> CachCuon {
     const DUNG: &[&str] = &[
-        "Edit", "SysListView32", "SysTreeView32", "ListBox", "ComboLBox", "DirectUIHWND", "Scintilla",
-        "_WwG", "EXCEL7", "mdiClass", "paneClassDC", "Internet Explorer_Server", "CabinetWClass",
+        "Edit", "ListBox", "ComboLBox", "DirectUIHWND", "Scintilla", "_WwG", "EXCEL7", "mdiClass", "paneClassDC", "Internet Explorer_Server",
     ];
-    if DUNG.contains(&lop) || lop.starts_with("RichEdit") || lop.starts_with("RICHEDIT") || lop.starts_with("WindowsForms10.") {
+    // ô trong app .NET mang tên kiểu WindowsForms10.EDIT.app.0...
+    let goc = lop.strip_prefix("WindowsForms10.").and_then(|x| x.split('.').next()).unwrap_or(lop);
+    if DUNG.iter().any(|x| x.eq_ignore_ascii_case(goc)) || goc.eq_ignore_ascii_case("window") && goc != lop {
         CachCuon::Muot
     } else {
         CachCuon::DeYen
@@ -222,7 +225,8 @@ mod tests {
     #[test]
     fn dieu_tiet_ha_muc_roi_thu_lai() {
         let mut d = DieuTiet::default();
-        d.sau(10, 0, 0);
+        d.sau(10, 4, 0);
+        d.sau(10, 4, 0);
         d.sau(10, 5, 0);
         assert_eq!(d.muc(Muc::DayDu, 1), Muc::DayDu, "trễ một lần chưa hạ");
         d.sau(10, 5, 0);
@@ -237,7 +241,10 @@ mod tests {
     #[test]
     fn phan_loai_lop() {
         assert_eq!(cach_cuon("Edit"), CachCuon::Muot);
-        assert_eq!(cach_cuon("RICHEDIT50W"), CachCuon::Muot);
+        assert_eq!(cach_cuon("RICHEDIT50W"), CachCuon::DeYen);
+        assert_eq!(cach_cuon("SysListView32"), CachCuon::DeYen);
+        assert_eq!(cach_cuon("WindowsForms10.EDIT.app.0.141b42a_r8_ad1"), CachCuon::Muot);
+        assert_eq!(cach_cuon("WindowsForms10.SysListView32.app.0.1"), CachCuon::DeYen);
         assert_eq!(cach_cuon("HwndWrapper[App;;1]"), CachCuon::DeYen, "WPF chỉ xem dấu, sẽ cuộn quá đà");
         assert_eq!(cach_cuon("Chrome_RenderWidgetHostHWND"), CachCuon::DeYen);
         assert!(tu_muot("Chrome_WidgetWin_1") && !tu_muot("Notepad"));

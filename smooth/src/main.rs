@@ -127,6 +127,8 @@ pub mod may {
         pub so_hieu_ung: usize,
         /// người dùng tự tắt hoạt ảnh trong Cài đặt khi Smooth đang chạy
         pub nguoi_dung_tat: bool,
+        /// hoạt ảnh trong app đã thật sự bật được, nên nếu sau đó thấy tắt thì là do người dùng
+        pub bat_duoc: bool,
         pub da_canh: bool,
     }
     thread_local!(pub static CHU: RefCell<Option<Chu>> = const { RefCell::new(None) });
@@ -165,6 +167,7 @@ pub mod may {
             let muon = self.bat() && self.ini.bat("hieu-ung-windows", true) && Self::muc() != Muc::Tat && !tu_xa;
             if muon && !self.da_bat_hieu_ung {
                 self.so_hieu_ung = hieu_ung::bat();
+                self.bat_duoc = !hieu_ung::nguoi_dung_tat();
                 self.da_bat_hieu_ung = true;
                 self.nguoi_dung_tat = false;
             } else if !muon && self.da_bat_hieu_ung {
@@ -196,7 +199,7 @@ pub mod may {
         match m {
             WM_SETTINGCHANGE => {
                 voi(|c| {
-                    let tat = c.da_bat_hieu_ung && hieu_ung::nguoi_dung_tat();
+                    let tat = c.da_bat_hieu_ung && c.bat_duoc && hieu_ung::nguoi_dung_tat();
                     if tat != c.nguoi_dung_tat {
                         c.nguoi_dung_tat = tat;
                         c.ap();
@@ -239,6 +242,7 @@ pub mod may {
                     da_bat_hieu_ung: false,
                     so_hieu_ung: 0,
                     nguoi_dung_tat: false,
+                    bat_duoc: false,
                     da_canh: false,
                 })
             });
