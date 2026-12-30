@@ -279,7 +279,7 @@ pub mod may {
         match c {
             "ping" => 1,
             "bat" => {
-                voi(|c| c.dat("bat", "1"));
+                voi(|c| c.dat("bat", if a == "0" { "0" } else { "1" }));
                 bang::lam_moi();
                 1
             }

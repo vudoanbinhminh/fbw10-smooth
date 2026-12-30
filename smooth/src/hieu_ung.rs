@@ -18,13 +18,12 @@ enum Kieu {
     Cua,
 }
 pub struct Muc {
-    pub ten: &'static str,
     doc: u32,
     ghi: u32,
     kieu: Kieu,
 }
-const fn m(ten: &'static str, doc: u32, ghi: u32, kieu: Kieu) -> Muc {
-    Muc { ten, doc, ghi, kieu }
+const fn m(_ten: &'static str, doc: u32, ghi: u32, kieu: Kieu) -> Muc {
+    Muc { doc, ghi, kieu }
 }
 /// Mã lấy từ tài liệu SystemParametersInfo của Microsoft.
 pub const DS: &[Muc] = &[

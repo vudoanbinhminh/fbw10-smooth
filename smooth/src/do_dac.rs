@@ -86,6 +86,7 @@ fn tao(ten: &str, lech: i32) -> Cua {
         SendMessageW(e, WM_SETFONT, Some(WPARAM(f.0 as usize)), Some(LPARAM(1)));
         let s: String = (1..=3000).map(|i| format!("Dòng {i}: Smooth đang đo, bạn để yên chuột và bàn phím một chút.\r\n")).collect();
         let s = wide(&s);
+        SendMessageW(e, EM_SETLIMITTEXT, Some(WPARAM(0)), None);
         let _ = SetWindowTextW(e, PCWSTR(s.as_ptr()));
         let _ = SetWindowSubclass(e, Some(nghe_edit), 1, 0);
         Cua { h, e }
@@ -320,7 +321,8 @@ pub fn chay(ra: Option<&str>) -> i32 {
         }
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
         // cần một bản đang bật; nếu chưa có thì mở tạm, đo xong tắt
-        let da_bat = nen::gui("dang-bat", "") == Some(1);
+        let truoc_do = nen::gui("dang-bat", "");
+        let da_bat = truoc_do == Some(1);
         if !da_bat {
             if let Ok(e) = std::env::current_exe() {
                 let _ = std::process::Command::new(e).arg("--bat").spawn();
@@ -346,7 +348,6 @@ pub fn chay(ra: Option<&str>) -> i32 {
         let dem = || (0..4).map(|i| nen::gui("dem", &i.to_string()).unwrap_or(0)).collect::<Vec<_>>();
         let truoc = dem();
         let mut moc = [0; 2];
-        let t_ban = ton();
         let mut ban = 0u64;
         for i in [0, 1, 1, 0] {
             nen::gui("tam-nghi", if i == 0 { "1" } else { "0" });
@@ -399,11 +400,12 @@ pub fn chay(ra: Option<&str>) -> i32 {
         let _ = writeln!(o, "CPU trong hai lượt chạy ở trên: {} ms", s(ban as f64 / 1e4, 1));
         let _ = writeln!(o, "Khung đã vẽ: {}, khung trễ: {}, lượt chuyển cửa sổ: {}, lượt cuộn: {}", sau[0] - truoc[0], sau[1] - truoc[1], sau[2] - truoc[2], sau[3] - truoc[3]);
         let _ = writeln!(o, "Móc chuột: lúc nghỉ {}, lúc chạy {}", if moc[0] == 0 { "đã gỡ" } else { "còn" }, if moc[1] == 1 { "có" } else { "không" });
-        let _ = t_ban;
         let o = o.replace("\r\n", "\n").replace('\n', "\r\n");
         let p = ra.map(std::path::PathBuf::from).unwrap_or_else(|| nen::thu_muc().join("smooth-ket-qua-do.txt"));
         nen::ghi_chac(&p, format!("\u{feff}{o}").as_bytes());
-        if !da_bat {
+        if truoc_do == Some(0) {
+            nen::gui("bat", "0"); // cửa sổ cài đặt đang mở với Smooth tắt: trả về đúng như vậy
+        } else if !da_bat {
             if let Ok(e) = std::env::current_exe() {
                 let _ = std::process::Command::new(e).arg("--tat").status();
             }
