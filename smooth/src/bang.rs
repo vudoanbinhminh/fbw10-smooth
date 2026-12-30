@@ -148,6 +148,11 @@ pub fn lam_moi() {
             None => "Đang chạy.".into(),
         };
         chu(CHU_TINH, &s);
+        chu(CHU_CUOI, if bat {
+            "Đóng cửa sổ này thì Smooth vẫn chạy ngầm. Mở lại file MonikaSmooth.exe để đổi hoặc tắt."
+        } else {
+            "Đánh dấu ô trên cùng để bật. Khi chưa bật, đóng cửa sổ này là Smooth thoát hẳn."
+        });
         let ap = app_vua_dung();
         let _ = windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow(o(APP), bat && a && ap.is_some());
         chu(APP, &match ap {

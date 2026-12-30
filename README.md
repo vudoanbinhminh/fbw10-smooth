@@ -4,13 +4,15 @@ Làm Windows 10 chuyển động mượt hơn mà không làm máy nặng thêm.
 
 ## Làm được gì
 
-- **Cuộn chuột mượt:** một nấc lăn được chia thành nhiều bước nhỏ theo nhịp màn hình, bước đầu đi ngay nên không có cảm giác chờ. Quãng đường tổng giữ nguyên.
+- **Cuộn chuột mượt:** một nấc lăn được chia thành nhiều bước nhỏ theo nhịp màn hình, bước đầu đi ngay. Quãng đường tổng giữ nguyên. Notepad, danh sách và cây đi từng dòng; app .NET đi từng đoạn nhỏ hơn.
 - **Chuyển êm khi đổi cửa sổ:** cửa sổ mới nhận thao tác ngay, hình cửa sổ cũ mờ dần trong 150 ms ở trên.
 - **Bật lại hiệu ứng có sẵn của Windows** (mở, đóng, thu nhỏ cửa sổ, menu, danh sách...) nếu chúng đang bị tắt, chỉ trong phiên đăng nhập này.
 
 ## Không làm
 
 Không chèn mã vào app khác hay vào trình ghép hình của Windows (`dwm.exe`), không sửa registry, không gửi gì ra mạng. Vì vậy Smooth không đổi được đường cong hay tốc độ của hoạt ảnh mở, đóng, thu nhỏ cửa sổ do Windows tự vẽ.
+
+Cũng chưa làm mượt được cuộn trong File Explorer (chỉ nhận đủ cả nấc) và app WPF (chia nhỏ thì cuộn quá đà). Ở những chỗ đó Smooth để yên như cũ.
 
 ## Tự nhường
 

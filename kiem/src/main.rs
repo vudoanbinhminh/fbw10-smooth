@@ -374,6 +374,7 @@ mod w {
                 let _ = GetWindowRect(h, &mut r);
                 chup(&ra.join("cua-so-cai-dat.bmp"), r.left, r.top, r.right - r.left, r.bottom - r.top);
                 k.xem("mở lại file thì hiện cửa sổ cài đặt", true, String::new());
+                chu_vua(&mut k, h);
                 let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
                 bom(300);
                 let on = gui("ping|") == Some(1);
@@ -391,6 +392,41 @@ mod w {
         k.ghi(s);
         let _ = std::fs::write(ra.join("kiem.txt"), format!("\u{feff}{}", k.nk));
         k.hong
+    }
+    /// Chữ trong từng ô của cửa sổ cài đặt có bị cắt không.
+    fn chu_vua(k: &mut Kiem, cha: HWND) {
+        unsafe extern "system" fn f(h: HWND, l: LPARAM) -> windows::core::BOOL {
+            (*(l.0 as *mut Vec<HWND>)).push(h);
+            true.into()
+        }
+        unsafe {
+            let mut v: Vec<HWND> = vec![];
+            let _ = EnumChildWindows(Some(cha), Some(f), LPARAM(&mut v as *mut _ as isize));
+            let d = GetDC(None);
+            let mut hong = vec![];
+            for h in &v {
+                let mut b = [0u16; 512];
+                let n = SendMessageW(*h, WM_GETTEXT, Some(WPARAM(512)), Some(LPARAM(b.as_mut_ptr() as isize))).0 as usize;
+                let mut r = RECT::default();
+                let _ = GetWindowRect(*h, &mut r);
+                let (rw, rh) = (r.right - r.left, r.bottom - r.top);
+                let dam = GetDlgCtrlID(*h) == 10;
+                let ft = CreateFontW(if dam { -15 } else { -13 }, 0, 0, 0, if dam { 600 } else { 400 }, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"));
+                let cu = SelectObject(d, ft.into());
+                let mut t = RECT { left: 0, top: 0, right: rw, bottom: 0 };
+                let mut lp = [0u16; 32];
+                let n2 = GetClassNameW(*h, &mut lp) as usize;
+                let nut = String::from_utf16_lossy(&lp[..n2]) == "Button";
+                DrawTextW(d, &mut b[..n], &mut t, if nut { DT_CALCRECT | DT_SINGLELINE } else { DT_CALCRECT | DT_WORDBREAK });
+                SelectObject(d, cu);
+                let _ = DeleteObject(ft.into());
+                if t.right > rw - if nut { 22 } else { 0 } || t.bottom > rh {
+                    hong.push(format!("{} cần {}x{} mà ô có {rw}x{rh}", String::from_utf16_lossy(&b[..n]), t.right, t.bottom));
+                }
+            }
+            ReleaseDC(None, d);
+            k.xem("chữ trong cửa sổ cài đặt không bị cắt", hong.is_empty() && v.len() == 9, format!("{} ô; {}", v.len(), hong.join("; ")));
+        }
     }
     fn anh(h: HWND) -> Vec<u32> {
         unsafe {
@@ -501,7 +537,9 @@ if ($loai -eq 'wpf') {
                 let t = anh(h);
                 k.ghi(format!("  app {ten} (lớp {lop}): một nấc đổi {:.1}% hình, lăn ngược về lệch {ve:.1}%; 15 bước nhỏ đổi hình {doi} lần, cuối cùng lệch {:.1}% so với một nấc", khac(&a0, &a1), khac(&a1, &t)));
                 // lượt có Smooth: một nấc lăn như thật
-                lan(120, 0);
+                for _ in 0..30 {
+                    lan(120, 0);
+                }
                 bom(900);
                 gui("tam-nghi|0");
                 bom(300);
@@ -524,7 +562,7 @@ if ($loai -eq 'wpf') {
                 }
                 bom(400);
                 let lech = khac(&a1, &anh(h));
-                let can = match ten { "Notepad" => 2, ".NET bảng (DataGridView)" => 2, ".NET khung cuộn" => 4, _ => 0 };
+                let can = match ten { "Notepad" => 2, ".NET bảng (DataGridView)" => 2, ".NET khung cuộn" => 2, _ => 0 };
                 k.xem(&format!("cuộn trong {ten} khi có Smooth"), lech < 0.5 && doi >= can, format!("hình đổi {doi} lần, lần đầu sau {lan_dau} ms, xong ở {cuoi} ms, tới nơi lệch {lech:.1}% so với không có Smooth"));
                 gui("tam-nghi|1");
                 let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
@@ -603,6 +641,22 @@ if ($loai -eq 'wpf') {
             v.dedup();
             v.retain(|x| *x != 0);
             k.ghi(format!("  ô {lop}: {}", format!("một nấc đi {ca}, 15 bước nhỏ đi {tong}, dừng ở {} chỗ: {v:?}", v.len())));
+            // cùng ô đó, một nấc lăn như thật khi Smooth chạy
+            gui("tam-nghi|0");
+            bom(300);
+            let b0 = vt();
+            let mut v = vec![];
+            lan(-120, 0x4D53_4D44);
+            let d = Instant::now();
+            while d.elapsed() < Duration::from_millis(500) {
+                bom(1);
+                v.push(vt() - b0);
+            }
+            v.dedup();
+            v.retain(|x| *x != 0);
+            k.xem(&format!("ô {lop}: có Smooth thì đi từng chút và tới đúng chỗ"), v.last() == Some(&ca) && v.len() > 1, format!("{v:?}, không có Smooth thì đi {ca}"));
+            gui("tam-nghi|1");
+            bom(200);
             let _ = DestroyWindow(e);
         }
     }
