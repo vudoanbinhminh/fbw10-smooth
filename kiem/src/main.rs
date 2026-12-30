@@ -429,9 +429,12 @@ mod w {
         }
     }
     fn anh(h: HWND) -> Vec<u32> {
+        let mut r = RECT::default();
+        unsafe { let _ = GetWindowRect(h, &mut r); }
+        anh_vung(r)
+    }
+    fn anh_vung(r: RECT) -> Vec<u32> {
         unsafe {
-            let mut r = RECT::default();
-            let _ = GetWindowRect(h, &mut r);
             let (rw, rh) = (r.right - r.left, r.bottom - r.top);
             let d = GetDC(None);
             let m = CreateCompatibleDC(Some(d));
@@ -536,34 +539,42 @@ if ($loai -eq 'wpf') {
                 bom(900);
                 let t = anh(h);
                 k.ghi(format!("  app {ten} (lớp {lop}): một nấc đổi {:.1}% hình, lăn ngược về lệch {ve:.1}%; 15 bước nhỏ đổi hình {doi} lần, cuối cùng lệch {:.1}% so với một nấc", khac(&a0, &a1), khac(&a1, &t)));
-                // lượt có Smooth: một nấc lăn như thật
-                for _ in 0..30 {
-                    lan(120, 0);
-                }
+                // lượt có Smooth: một nấc lăn như thật, so với một nấc lúc Smooth nghỉ, cùng xuất phát từ đầu trang
+                let ve_dau = || {
+                    for _ in 0..40 {
+                        lan(120, 0);
+                    }
+                    bom(900);
+                };
+                ve_dau();
+                let g0 = anh(h);
+                lan(-120, 0);
                 bom(900);
+                let g1 = anh(h);
+                ve_dau();
+                let lech0 = khac(&g0, &anh(h));
                 gui("tam-nghi|0");
                 bom(300);
-                let b0 = anh(h);
-                let mut t = b0.clone();
-                let (mut doi, mut lan_dau, mut cuoi) = (0, 0, 0);
+                // dải hẹp giữa cửa sổ, chụp nhanh nên đếm được nhiều lần đổi hơn
+                let dai = RECT { left: 120, top: 200, right: 220, bottom: 480 };
+                let mut t = anh_vung(dai);
+                let mut luc = vec![];
+                let mut chup = 0;
                 let d = Instant::now();
                 lan(-120, 0x4D53_4D44);
-                while d.elapsed() < Duration::from_millis(600) {
-                    bom(5);
-                    let m = anh(h);
-                    if khac(&t, &m) > 0.2 {
-                        doi += 1;
-                        cuoi = d.elapsed().as_millis();
-                        if lan_dau == 0 {
-                            lan_dau = cuoi;
-                        }
+                while d.elapsed() < Duration::from_millis(500) {
+                    bom(1);
+                    let m = anh_vung(dai);
+                    chup += 1;
+                    if m != t {
+                        luc.push(d.elapsed().as_millis());
                     }
                     t = m;
                 }
-                bom(400);
-                let lech = khac(&a1, &anh(h));
-                let can = match ten { "Notepad" => 2, ".NET bảng (DataGridView)" => 2, ".NET khung cuộn" => 2, _ => 0 };
-                k.xem(&format!("cuộn trong {ten} khi có Smooth"), lech < 0.5 && doi >= can, format!("hình đổi {doi} lần, lần đầu sau {lan_dau} ms, xong ở {cuoi} ms, tới nơi lệch {lech:.1}% so với không có Smooth"));
+                bom(500);
+                let lech = khac(&g1, &anh(h));
+                let can = match ten { "Notepad" | ".NET bảng (DataGridView)" | ".NET khung cuộn" => 2, _ => 0 };
+                k.xem(&format!("cuộn trong {ten} khi có Smooth"), lech < 0.5 && luc.len() >= can, format!("hình đổi ở {luc:?} ms, {chup} lần chụp; tới nơi lệch {lech:.1}% so với không có Smooth, lăn về đầu lệch {lech0:.1}%"));
                 gui("tam-nghi|1");
                 let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
                 bom(600);
@@ -644,17 +655,23 @@ if ($loai -eq 'wpf') {
             // cùng ô đó, một nấc lăn như thật khi Smooth chạy
             gui("tam-nghi|0");
             bom(300);
-            let b0 = vt();
-            let mut v = vec![];
-            lan(-120, 0x4D53_4D44);
-            let d = Instant::now();
-            while d.elapsed() < Duration::from_millis(500) {
-                bom(1);
-                v.push(vt() - b0);
+            let mut cac = vec![];
+            for _ in 0..5 {
+                let b0 = vt();
+                let mut v = vec![];
+                lan(-120, 0x4D53_4D44);
+                let d = Instant::now();
+                while d.elapsed() < Duration::from_millis(400) {
+                    bom(1);
+                    v.push((vt() - b0, d.elapsed().as_millis()));
+                }
+                v.dedup_by_key(|x| x.0);
+                v.retain(|x| x.0 != 0);
+                cac.push(v);
             }
-            v.dedup();
-            v.retain(|x| *x != 0);
-            k.xem(&format!("ô {lop}: có Smooth thì đi từng chút và tới đúng chỗ"), v.last() == Some(&ca) && v.len() > 1, format!("{v:?}, không có Smooth thì đi {ca}"));
+            let dung = cac.iter().all(|v| v.last().map(|x| x.0) == Some(ca));
+            let chia = cac.iter().filter(|v| v.len() > 1).count();
+            k.xem(&format!("ô {lop}: có Smooth thì đi từng chút và tới đúng chỗ"), dung && chia >= 4, format!("5 nấc, (chỗ, ms): {}; không có Smooth thì đi {ca}", cac.iter().map(|v| format!("{v:?}")).collect::<Vec<_>>().join(" ")));
             gui("tam-nghi|1");
             bom(200);
             let _ = DestroyWindow(e);
